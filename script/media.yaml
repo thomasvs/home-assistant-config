@@ -58,11 +58,11 @@ samsung_tv_select_hdmi:
 
 living_room_select_source:
   icon: "mdi:video-input-hdmi"
-  description: "Select Living Room source: switches Samsung TV HDMI and Blackbird matrix"
+  description: "Select Living Room source: switches Samsung TV HDMI and/or Blackbird matrix output 4"
   mode: restart
   fields:
     source:
-      description: "Source name: Google TV, FIOS, Stadia, PS5, or PS4"
+      description: "Source name: Google TV, Blackbird, Switch, Onkyo, FIOS, Stadia, PS5, or PS4"
       example: "Google TV"
   sequence:
     - variables:
@@ -77,23 +77,80 @@ living_room_select_source:
                 hdmi_port: 4
             - if:
                 - condition: template
-                  value_template: "{{ not is_state('input_select.living_tv_input', 'Google TV') }}"
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Google TV') }}"
               then:
                 - service: input_select.select_option
                   target:
-                    entity_id: input_select.living_tv_input
+                    entity_id: input_select.living_tv_hdmi
                   data:
                     option: "Google TV"
         - conditions:
             - condition: template
-              value_template: "{{ src in ['FIOS', 'Verizon FIOS', 'HDMI1', '1'] }}"
+              value_template: "{{ src in ['Blackbird', 'HDMI1', '1'] }}"
           sequence:
             - service: script.samsung_tv_select_hdmi
               data:
                 hdmi_port: 1
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Blackbird') }}"
+              then:
+                - service: input_select.select_option
+                  target:
+                    entity_id: input_select.living_tv_hdmi
+                  data:
+                    option: "Blackbird"
+        - conditions:
+            - condition: template
+              value_template: "{{ src in ['Switch', 'MT-VIKI', 'Retro Switch', 'Nintendo Switch', 'MiSTer', 'HDMI2', '2'] }}"
+          sequence:
+            - service: script.samsung_tv_select_hdmi
+              data:
+                hdmi_port: 2
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Switch') }}"
+              then:
+                - service: input_select.select_option
+                  target:
+                    entity_id: input_select.living_tv_hdmi
+                  data:
+                    option: "Switch"
+        - conditions:
+            - condition: template
+              value_template: "{{ src in ['Onkyo', 'Receiver', 'HDMI3', '3'] }}"
+          sequence:
+            - service: script.samsung_tv_select_hdmi
+              data:
+                hdmi_port: 3
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Onkyo') }}"
+              then:
+                - service: input_select.select_option
+                  target:
+                    entity_id: input_select.living_tv_hdmi
+                  data:
+                    option: "Onkyo"
+        - conditions:
+            - condition: template
+              value_template: "{{ src in ['FIOS', 'Verizon FIOS'] }}"
+          sequence:
+            - service: script.samsung_tv_select_hdmi
+              data:
+                hdmi_port: 1
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Blackbird') }}"
+              then:
+                - service: input_select.select_option
+                  target:
+                    entity_id: input_select.living_tv_hdmi
+                  data:
+                    option: "Blackbird"
             - service: rest_command.blackbird_switch
               data:
-                output: 1
+                output: 4
                 input: 1
             - if:
                 - condition: template
@@ -111,9 +168,18 @@ living_room_select_source:
             - service: script.samsung_tv_select_hdmi
               data:
                 hdmi_port: 1
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Blackbird') }}"
+              then:
+                - service: input_select.select_option
+                  target:
+                    entity_id: input_select.living_tv_hdmi
+                  data:
+                    option: "Blackbird"
             - service: rest_command.blackbird_switch
               data:
-                output: 1
+                output: 4
                 input: 2
             - if:
                 - condition: template
@@ -131,9 +197,18 @@ living_room_select_source:
             - service: script.samsung_tv_select_hdmi
               data:
                 hdmi_port: 1
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Blackbird') }}"
+              then:
+                - service: input_select.select_option
+                  target:
+                    entity_id: input_select.living_tv_hdmi
+                  data:
+                    option: "Blackbird"
             - service: rest_command.blackbird_switch
               data:
-                output: 1
+                output: 4
                 input: 3
             - if:
                 - condition: template
@@ -151,9 +226,18 @@ living_room_select_source:
             - service: script.samsung_tv_select_hdmi
               data:
                 hdmi_port: 1
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('input_select.living_tv_hdmi', 'Blackbird') }}"
+              then:
+                - service: input_select.select_option
+                  target:
+                    entity_id: input_select.living_tv_hdmi
+                  data:
+                    option: "Blackbird"
             - service: rest_command.blackbird_switch
               data:
-                output: 1
+                output: 4
                 input: 4
             - if:
                 - condition: template
@@ -175,7 +259,7 @@ living_room_hdmi_google_tv:
 
 living_room_hdmi_fios:
   icon: "mdi:television-classic"
-  description: "Switch Living Room TV to FIOS (HDMI 1 / Matrix 1)"
+  description: "Switch Living Room TV to FIOS (HDMI 1 / Matrix Output 4 Input 1)"
   sequence:
     - service: script.living_room_select_source
       data:
@@ -183,7 +267,7 @@ living_room_hdmi_fios:
 
 living_room_hdmi_stadia:
   icon: "mdi:google-controller"
-  description: "Switch Living Room TV to Stadia (HDMI 1 / Matrix 2)"
+  description: "Switch Living Room TV to Stadia (HDMI 1 / Matrix Output 4 Input 2)"
   sequence:
     - service: script.living_room_select_source
       data:
@@ -191,7 +275,7 @@ living_room_hdmi_stadia:
 
 living_room_hdmi_ps5:
   icon: "mdi:sony-playstation"
-  description: "Switch Living Room TV to PS5 (HDMI 1 / Matrix 3)"
+  description: "Switch Living Room TV to PS5 (HDMI 1 / Matrix Output 4 Input 3)"
   sequence:
     - service: script.living_room_select_source
       data:
@@ -199,7 +283,7 @@ living_room_hdmi_ps5:
 
 living_room_hdmi_ps3:
   icon: "mdi:sony-playstation"
-  description: "Switch Living Room TV to PS5 (HDMI 1 / Matrix 3) [Legacy Alias]"
+  description: "Switch Living Room TV to PS5 (HDMI 1 / Matrix Output 4 Input 3) [Legacy Alias]"
   sequence:
     - service: script.living_room_select_source
       data:
@@ -207,7 +291,7 @@ living_room_hdmi_ps3:
 
 living_room_hdmi_ps4:
   icon: "mdi:sony-playstation"
-  description: "Switch Living Room TV to PS4 (HDMI 1 / Matrix 4)"
+  description: "Switch Living Room TV to PS4 (HDMI 1 / Matrix Output 4 Input 4)"
   sequence:
     - service: script.living_room_select_source
       data:

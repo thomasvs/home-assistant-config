@@ -4,7 +4,38 @@
     entity_id: input_select.living_tv_input
   condition:
     - condition: template
-      value_template: "{{ trigger.from_state is not none and trigger.to_state.state != trigger.from_state.state }}"
+      value_template: >-
+        {{ trigger.from_state is not none
+           and trigger.to_state.state != trigger.from_state.state
+           and not is_state('script.living_room_select_source', 'on') }}
+  action:
+    service: rest_command.blackbird_switch
+    data_template:
+      output: 4
+      input: >
+            {% if is_state("input_select.living_tv_input", "FIOS") %}
+              1
+            {%-elif is_state("input_select.living_tv_input", "Stadia") %}
+              2
+            {%-elif is_state("input_select.living_tv_input", "PS5") %}
+              3
+            {%-elif is_state("input_select.living_tv_input", "PS4") %}
+              4
+            {% else %}
+              none
+            {% endif %}
+
+- alias: Set Living TV HDMI
+  trigger:
+    platform: state
+    entity_id: input_select.living_tv_hdmi
+  condition:
+    - condition: template
+      value_template: >-
+        {{ trigger.from_state is not none
+           and trigger.to_state.state != trigger.from_state.state
+           and not is_state('script.living_room_select_source', 'on')
+           and not is_state('script.spotify_select_google_tv', 'on') }}
   action:
     - service: script.living_room_select_source
       data:

@@ -255,7 +255,7 @@ spotify_play_uri_media_player:
               {{ is_state('media_player.samsung_tv', 'on')
                  and (is_state('remote.living_room_google_tv_remote', 'on')
                       or states('media_player.living_room_tv_cast_cast') not in ['unavailable', 'unknown'])
-                 and (is_state('input_select.living_tv_input', 'Google TV')
+                 and (is_state('input_select.living_tv_hdmi', 'Google TV')
                       or (state_attr('media_player.spotify_thomas_vander_stichele', 'source_list') is not none
                           and 'Living Room TV' in state_attr('media_player.spotify_thomas_vander_stichele', 'source_list'))) }}
           then:
@@ -1018,7 +1018,7 @@ spotify_select_google_tv:
         - delay: 0.6
   - service: input_select.select_option
     target:
-      entity_id: input_select.living_tv_input
+      entity_id: input_select.living_tv_hdmi
     data:
       option: "Google TV"
   - alias: "Wait for Google TV Cast or remote to respond after wake"
