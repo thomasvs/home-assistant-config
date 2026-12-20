@@ -348,6 +348,17 @@
             source: Christmas
           target:
             entity_id: media_player.living_room_mural
+      else:
+        - if:
+            - condition: template
+              value_template: "{{ 'Display Portrait' in (state_attr('media_player.living_room_mural', 'source_list') or []) }}"
+          then:
+            - service: media_player.select_source
+              continue_on_error: true
+              data:
+                source: Display Portrait
+              target:
+                entity_id: media_player.living_room_mural
     - service: script.turn_on
       target:
         entity_id: script.christmas_meural_display

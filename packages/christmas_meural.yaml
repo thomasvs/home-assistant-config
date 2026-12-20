@@ -56,13 +56,13 @@ script:
         example: "/local/meural/christmas/xmas_1696629.jpg"
         default: ""
       duration:
-        description: "Duration in seconds to hold each Christmas photo"
-        example: 60
-        default: 60
+        description: "Duration in seconds to hold each Christmas photo (stays under 20s Meural previewDuration)"
+        example: 15
+        default: 15
       iterations:
-        description: "Number of display cycles per batch (default 5 = ~5 min)"
-        example: 5
-        default: 5
+        description: "Number of display cycles per batch (default 7 = ~2 min; 6 in Festive Morph)"
+        example: 7
+        default: 7
       force:
         description: "Bypass seasonal/house gating for testing"
         example: false
@@ -90,9 +90,9 @@ script:
           }}
 
       - variables:
-          max_cycles: "{{ iterations | default(5) | int }}"
-          hold_seconds: "{{ duration | default(60) | int }}"
           display_mode: "{{ mode | default(states('input_select.christmas_meural_mode')) }}"
+          max_cycles: "{{ (iterations if iterations is defined else (6 if display_mode == 'Festive Morph' else 7)) | int }}"
+          hold_seconds: "{{ duration | default(15) | int }}"
       - service: logbook.log
         data:
           name: "Christmas: Meural Festive Art"
@@ -117,6 +117,22 @@ script:
                   (max_cycles == 0 or repeat.index <= max_cycles)
                 }}
           sequence:
+            # Switch to Christmas (or Display Portrait) gallery before postcard upload to flush Meural v2.0.8 postcard texture
+            - service: media_player.select_source
+              continue_on_error: true
+              target:
+                entity_id: media_player.living_room_mural
+              data:
+                source: >-
+                  {% set sources = state_attr('media_player.living_room_mural', 'source_list') or [] %}
+                  {% if 'Christmas' in sources %}
+                    Christmas
+                  {% elif 'Display Portrait' in sources %}
+                    Display Portrait
+                  {% else %}
+                    {{ state_attr('media_player.living_room_mural', 'source') | default('Display Portrait', true) }}
+                  {% endif %}
+            - delay: "00:00:02"
             - variables:
                 items_list:
                   - "1696629"
@@ -136,7 +152,8 @@ script:
                   {% if item_id is defined and item_id and (item_id | string | trim | length > 0) and (item_id | string not in ['unknown', 'unavailable', 'None', 'none', 'random', '""', "''"]) %}
                     {{ item_id | string | trim }}
                   {% else %}
-                    {{ items_list[((repeat.index - 1) % (items_list | length))] if (max_cycles == 0 or item_id | default('random') == 'random') else (items_list | random) }}
+                    {% set batch_offset = (((now().hour | int) * 60 + (now().minute | int)) // 2) * 7 if (now is defined and max_cycles > 0) else 0 %}
+                    {{ items_list[((repeat.index - 1 + batch_offset) % (items_list | length))] }}
                   {% endif %}
                 orig_url: "/local/meural/halloween/{{ chosen_item }}.jpg"
                 target_url: >-
