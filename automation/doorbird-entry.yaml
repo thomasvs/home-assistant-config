@@ -18,9 +18,17 @@
         entity_id: timer.ghost_meural_doorbird_override
       data:
         duration: "00:01:00"
+    - service: timer.start
+      target:
+        entity_id: timer.christmas_meural_doorbird_override
+      data:
+        duration: "00:01:00"
     - service: script.turn_off
       target:
         entity_id: script.ghost_meural_creepify
+    - service: script.turn_off
+      target:
+        entity_id: script.christmas_meural_display
     - service: camera.snapshot
 #     last_ring not yet updated by the time it triggers
 #     entity_id: camera.doorbird_entry_last_ring

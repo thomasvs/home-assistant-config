@@ -251,6 +251,7 @@ class MeuralEntity(MediaPlayerEntity):
 
             try:
                 self._gallery_status = await self.local_meural.send_get_gallery_status()
+                self._meural_device["status"] = "online"
                 current_gallery = self._gallery_status.get("current_gallery")
                 current_item_id = str(self._gallery_status.get("current_item"))
                 if current_gallery:
@@ -491,10 +492,11 @@ class MeuralEntity(MediaPlayerEntity):
 
     async def async_select_source(self, source):
         """Select playlist to display."""
-        source = next((g["id"] for g in self._galleries if g["name"] == source), None)
-        if source is None:
+        gallery_id = next((g["id"] for g in self._galleries if g["name"] == source), None)
+        if gallery_id is None:
             _LOGGER.warning("Meural device %s: Selecting source. Source %s not found", self.name, source)
-        await self.local_meural.send_change_gallery(source)
+            return
+        await self.local_meural.send_change_gallery(gallery_id)
 
     async def async_media_previous_track(self):
         """Send previous image command."""

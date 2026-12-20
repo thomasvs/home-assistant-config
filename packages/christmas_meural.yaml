@@ -1,0 +1,326 @@
+# Christmas Mode: AI-Christmasified Meural Photo Display Package
+# Provides:
+# - input_boolean.christmas_meural (Toggle for Christmas Meural festive art)
+# - input_select.christmas_meural_mode (Slideshow vs Festive Morph)
+# - timer.christmas_meural_cooldown (Debounce cooldown)
+# - timer.christmas_meural_doorbird_override (1-minute DoorBird snapshot override timer)
+# - script.christmas_meural_display (Display Christmasified family photos on Meural Canvas)
+# - script.christmas_meural_restore (Restore normal seasonal/portrait gallery on Meural Canvas)
+# - automation.christmas_meural_trigger (Continuous watchdog keeping Christmas art active)
+# - automation.christmas_meural_restore (Restore gallery when disabled or House Asleep)
+# - automation.christmas_meural_doorbird_override_end (Resume or restore after DoorBird snapshot)
+
+input_boolean:
+  christmas_meural:
+    name: "Christmas Meural Art"
+    icon: mdi:image-frame
+    initial: on
+
+input_select:
+  christmas_meural_mode:
+    name: "Christmas Meural Mode"
+    options:
+      - "Slideshow"
+      - "Festive Morph"
+    initial: "Slideshow"
+    icon: mdi:pine-tree
+
+timer:
+  christmas_meural_cooldown:
+    name: "Christmas Meural Cooldown"
+    duration: "00:00:15"
+    icon: mdi:timer-sand
+  christmas_meural_doorbird_override:
+    name: "Christmas Meural Doorbird Override"
+    duration: "00:01:00"
+    icon: mdi:doorbell
+
+script:
+  christmas_meural_display:
+    alias: "Christmas: Meural Festive Art Display"
+    trace:
+      stored_traces: 1
+    description: "Cycles AI-christmasified versions of the 13 family photos on the living room Meural Canvas during Christmas seasonal mode."
+    mode: restart
+    fields:
+      mode:
+        description: "Display mode ('Slideshow' or 'Festive Morph')"
+        example: "Slideshow"
+        default: "Slideshow"
+      item_id:
+        description: "Optional Meural item ID (or 'random' to cycle across all 13 photos)"
+        example: "1696629"
+        default: "random"
+      image_url:
+        description: "Optional explicit path or URL to Christmasified image"
+        example: "/local/meural/christmas/xmas_1696629.jpg"
+        default: ""
+      duration:
+        description: "Duration in seconds to hold each Christmas photo"
+        example: 60
+        default: 60
+      iterations:
+        description: "Number of display cycles per batch (default 5 = ~5 min)"
+        example: 5
+        default: 5
+      force:
+        description: "Bypass seasonal/house gating for testing"
+        example: false
+        default: false
+    sequence:
+      - condition: template
+        value_template: >-
+          {{
+            force | default(false) or (
+              is_state('input_select.mode_seasonal', 'Christmas') and
+              is_state('input_boolean.christmas_meural', 'on') and
+              not is_state('input_select.mode_house', 'Asleep') and
+              states('timer.christmas_meural_doorbird_override') in ['idle', 'unknown', 'unavailable', ''] and
+              states('timer.ghost_meural_doorbird_override') in ['idle', 'unknown', 'unavailable', ''] and
+              (as_timestamp(now()) - as_timestamp(states('input_datetime.doorbird_last_ring'), 0) >= 60)
+            )
+          }}
+
+      - condition: template
+        value_template: >-
+          {{
+            force | default(false) or (
+              states('media_player.living_room_mural') not in ['off', 'unavailable', 'unknown']
+            )
+          }}
+
+      - variables:
+          max_cycles: "{{ iterations | default(5) | int }}"
+          hold_seconds: "{{ duration | default(60) | int }}"
+          display_mode: "{{ mode | default(states('input_select.christmas_meural_mode')) }}"
+      - service: logbook.log
+        data:
+          name: "Christmas: Meural Festive Art"
+          message: "Started Christmasified family photo display loop on Meural Canvas ({{ display_mode }})."
+          entity_id: script.christmas_meural_display
+          domain: script
+
+      - repeat:
+          while:
+            - condition: template
+              value_template: >-
+                {{
+                  is_state('input_boolean.christmas_meural', 'on') and
+                  (force | default(false) or (
+                    is_state('input_select.mode_seasonal', 'Christmas') and
+                    not is_state('input_select.mode_house', 'Asleep') and
+                    states('media_player.living_room_mural') not in ['off', 'unavailable', 'unknown'] and
+                    states('timer.christmas_meural_doorbird_override') in ['idle', 'unknown', 'unavailable', ''] and
+                    states('timer.ghost_meural_doorbird_override') in ['idle', 'unknown', 'unavailable', ''] and
+                    (as_timestamp(now()) - as_timestamp(states('input_datetime.doorbird_last_ring'), 0) >= 60)
+                  )) and
+                  (max_cycles == 0 or repeat.index <= max_cycles)
+                }}
+          sequence:
+            - variables:
+                items_list:
+                  - "1696629"
+                  - "1696630"
+                  - "1696632"
+                  - "1696633"
+                  - "1697895"
+                  - "1697896"
+                  - "1697898"
+                  - "1697899"
+                  - "1697900"
+                  - "1697901"
+                  - "1697902"
+                  - "1697903"
+                  - "1697904"
+                chosen_item: >-
+                  {% if item_id is defined and item_id and (item_id | string | trim | length > 0) and (item_id | string not in ['unknown', 'unavailable', 'None', 'none', 'random', '""', "''"]) %}
+                    {{ item_id | string | trim }}
+                  {% else %}
+                    {{ items_list[((repeat.index - 1) % (items_list | length))] if (max_cycles == 0 or item_id | default('random') == 'random') else (items_list | random) }}
+                  {% endif %}
+                orig_url: "/local/meural/halloween/{{ chosen_item }}.jpg"
+                target_url: >-
+                  {% if image_url is defined and image_url and (image_url | string | trim | length > 0) %}
+                    {{ image_url }}
+                  {% else %}
+                    /local/meural/christmas/xmas_{{ chosen_item }}.jpg
+                  {% endif %}
+
+            - if:
+                - condition: template
+                  value_template: "{{ display_mode == 'Festive Morph' }}"
+              then:
+                - service: meural.preview_image
+                  continue_on_error: true
+                  target:
+                    entity_id: media_player.living_room_mural
+                  data:
+                    content_url: "{{ orig_url }}"
+                    content_type: "image/jpeg"
+                - delay: "00:00:03"
+
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{
+                      force | default(false) or (
+                        is_state('input_select.mode_seasonal', 'Christmas') and
+                        is_state('input_boolean.christmas_meural', 'on') and
+                        not is_state('input_select.mode_house', 'Asleep') and
+                        states('media_player.living_room_mural') not in ['off', 'unavailable', 'unknown']
+                      )
+                    }}
+              then:
+                - service: meural.preview_image
+                  continue_on_error: true
+                  target:
+                    entity_id: media_player.living_room_mural
+                  data:
+                    content_url: "{{ target_url }}"
+                    content_type: "image/jpeg"
+
+            - if:
+                - condition: template
+                  value_template: "{{ max_cycles == 0 or repeat.index < max_cycles }}"
+              then:
+                - delay:
+                    seconds: "{{ hold_seconds }}"
+
+  christmas_meural_restore:
+    alias: "Christmas: Restore Normal Meural Gallery"
+    trace:
+      stored_traces: 1
+    description: "Restores Christmas or Display Portrait playlist rotation on the living room Meural Canvas."
+    mode: single
+    sequence:
+      - service: logbook.log
+        data:
+          name: "Christmas: Meural Gallery Restore"
+          message: "Restored standard gallery on Meural Canvas."
+          entity_id: script.christmas_meural_restore
+          domain: script
+      - if:
+          - condition: template
+            value_template: "{{ states('media_player.living_room_mural') not in ['off', 'unavailable', 'unknown'] }}"
+        then:
+          - service: media_player.select_source
+            continue_on_error: true
+            target:
+              entity_id: media_player.living_room_mural
+            data:
+              source: >-
+                {% set sources = state_attr('media_player.living_room_mural', 'source_list') or [] %}
+                {% if is_state('input_select.mode_seasonal', 'Christmas') and 'Christmas' in sources %}
+                  Christmas
+                {% else %}
+                  Display Portrait
+                {% endif %}
+
+automation:
+  - id: christmas_meural_trigger
+    alias: "Christmas Mode: Meural Festive Photo Trigger"
+    description: "Continuously keeps Christmasified Meural photo display running during Christmas seasonal mode when enabled and House is not Asleep."
+    mode: single
+    max_exceeded: silent
+    trigger:
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
+      - trigger: state
+        entity_id: input_select.mode_seasonal
+        to: "Christmas"
+      - trigger: state
+        entity_id: input_boolean.christmas_meural
+        to: "on"
+      - trigger: state
+        entity_id: input_select.mode_house
+        from: "Asleep"
+      - trigger: state
+        entity_id: media_player.living_room_mural
+        from:
+          - "off"
+          - "unavailable"
+          - "unknown"
+      - trigger: state
+        id: restart_loop
+        entity_id: input_select.christmas_meural_mode
+    condition:
+      - condition: state
+        entity_id: input_select.mode_seasonal
+        state: "Christmas"
+      - condition: state
+        entity_id: input_boolean.christmas_meural
+        state: "on"
+      - condition: template
+        value_template: "{{ not is_state('input_select.mode_house', 'Asleep') }}"
+      - condition: template
+        value_template: "{{ states('media_player.living_room_mural') not in ['off', 'unavailable', 'unknown'] }}"
+      - condition: template
+        value_template: "{{ trigger.id == 'restart_loop' or is_state('script.christmas_meural_display', 'off') }}"
+      - condition: template
+        value_template: >-
+          {{
+            states('timer.christmas_meural_doorbird_override') in ['idle', 'unknown', 'unavailable', ''] and
+            states('timer.ghost_meural_doorbird_override') in ['idle', 'unknown', 'unavailable', ''] and
+            (as_timestamp(now()) - as_timestamp(states('input_datetime.doorbird_last_ring'), 0) >= 60)
+          }}
+    action:
+      - service: script.turn_on
+        target:
+          entity_id: script.christmas_meural_display
+        data:
+          variables:
+            mode: "{{ states('input_select.christmas_meural_mode') | default('Slideshow') }}"
+
+  - id: christmas_meural_restore
+    alias: "Christmas Mode: Meural Restore on Disable"
+    description: "Restores standard Meural gallery when Christmas seasonal mode ends, Christmas Meural Art is turned off, or House enters Asleep mode."
+    trigger:
+      - trigger: state
+        entity_id: input_boolean.christmas_meural
+        to: "off"
+      - trigger: state
+        entity_id: input_select.mode_seasonal
+        from: "Christmas"
+      - trigger: state
+        entity_id: input_select.mode_house
+        to: "Asleep"
+    action:
+      - service: script.turn_off
+        target:
+          entity_id: script.christmas_meural_display
+      - service: script.christmas_meural_restore
+
+  - id: christmas_meural_doorbird_override_end
+    alias: "Christmas Mode: Meural Resume After DoorBird Override"
+    description: "Resumes Christmasified photo mode if Christmas Meural is active or restores normal gallery after 1-minute DoorBird snapshot expires."
+    mode: restart
+    trigger:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.christmas_meural_doorbird_override
+    action:
+      - if:
+          - condition: state
+            entity_id: input_select.mode_seasonal
+            state: "Christmas"
+          - condition: state
+            entity_id: input_boolean.christmas_meural
+            state: "on"
+          - condition: template
+            value_template: "{{ not is_state('input_select.mode_house', 'Asleep') }}"
+          - condition: template
+            value_template: "{{ states('media_player.living_room_mural') not in ['off', 'unavailable', 'unknown'] }}"
+        then:
+          - service: script.turn_on
+            target:
+              entity_id: script.christmas_meural_display
+            data:
+              variables:
+                mode: "{{ states('input_select.christmas_meural_mode') | default('Slideshow') }}"
+        else:
+          - service: script.christmas_meural_restore

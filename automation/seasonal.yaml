@@ -130,16 +130,45 @@
 - alias: Seasonal Christmas
   id: seasonal-christmas
   trigger:
-    platform: time
-    at: "04:00:00"
+    - platform: time
+      at: "04:00:00"
+    - platform: homeassistant
+      event: start
+    - platform: event
+      event_type: automation_reloaded
+    - platform: state
+      entity_id: input_select.mode_seasonal
+      for: "00:00:05"
   condition:
     condition: template
-    value_template: '{{ now().strftime("%m-%d") == "12-24" }}'
+    value_template: >-
+      {{
+        ((now().month == 12 and now().day >= 7) or (now().month == 1 and now().day <= 4))
+        and not is_state("input_select.mode_seasonal", "Christmas")
+      }}
   action:
     service: input_select.select_option
     data:
       entity_id: input_select.mode_seasonal
       option: Christmas
+
+- alias: Seasonal Christmas Off
+  id: seasonal-christmas-off
+  trigger:
+    - platform: time
+      at: "04:00:00"
+    - platform: homeassistant
+      event: start
+    - platform: event
+      event_type: automation_reloaded
+  condition:
+    condition: template
+    value_template: '{{ now().strftime("%m-%d") == "01-06" and is_state("input_select.mode_seasonal", "Christmas") }}'
+  action:
+    service: input_select.select_option
+    data:
+      entity_id: input_select.mode_seasonal
+      option: 'False'
 
 
 - alias: Seasonal Birthday Phoenix
@@ -302,6 +331,26 @@
       source: Sinterklaas
     target:
       entity_id: media_player.living_room_mural
+
+- alias: Meural Christmas
+  id: meural-christmas
+  trigger:
+  - entity_id: input_select.mode_seasonal
+    platform: state
+    to: 'Christmas'
+  action:
+    - if:
+        - condition: template
+          value_template: "{{ 'Christmas' in (state_attr('media_player.living_room_mural', 'source_list') or []) }}"
+      then:
+        - service: media_player.select_source
+          data:
+            source: Christmas
+          target:
+            entity_id: media_player.living_room_mural
+    - service: script.turn_on
+      target:
+        entity_id: script.christmas_meural_display
 
 - alias: Meural Off
   id: meural-off
