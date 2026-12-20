@@ -1,0 +1,324 @@
+# Home Assistant package: Mobile portal-visit & notification triggers for Janus (pers-aaa.226)
+# Captures incoming and dismissed notifications on Pixel 10 Pro Fold for:
+#   - OurFamilyWizard: com.ourfamilywizard, com.ourfamilywizard.android
+#   - MyCase: com.mycase.android, com.mycase.app
+#   - Toddle: com.toddle.family, com.toddle.student, com.toddle.teacher
+#   - ClassDojo: com.classdojo.android
+#   - Gmail portal alerts: com.google.android.gm matching OFW / MyCase / Toddle / ClassDojo
+# Posts signal payloads to Janus POST /api/visits/signal on athena LXC (192.168.1.35:8924)
+# and records the latest signal in HA helper entities for remote workstation (thomasvsd3) polling.
+
+input_boolean:
+  janus_visit_signals_enabled:
+    name: "Janus Portal Visit Signals Enabled"
+    icon: mdi:bell-badge-outline
+    initial: on
+
+input_text:
+  janus_last_portal_visit:
+    name: "Janus Last Mobile Portal Visit"
+    max: 255
+    icon: mdi:web-sync
+
+input_datetime:
+  janus_last_portal_visit_at:
+    name: "Janus Last Mobile Portal Visit At"
+    has_date: true
+    has_time: true
+    icon: mdi:clock-check-outline
+
+rest_command:
+  janus_visit_signal:
+    url: "http://192.168.1.35:8924/api/visits/signal"
+    method: POST
+    headers:
+      Content-Type: "application/json"
+      X-Janus-Token: !secret janus_athena_api_token
+    payload: >-
+      {{ {
+        "site": site,
+        "source": source,
+        "package": package,
+        "event_kind": event_kind,
+        "title": title,
+        "message": message,
+        "post_time": post_time | default(as_timestamp(now()) * 1000),
+        "device": "pixel_10_pro_fold"
+      } | to_json }}
+    content_type: "application/json"
+    timeout: 5
+
+automation:
+  - id: athena_janus_portal_visit_signals
+    alias: "Athena: Forward Pixel Portal Visit & Notification Triggers to Janus"
+    description: >-
+      Captures incoming and dismissed allowlisted portal notifications on Pixel 10 Pro Fold
+      (OFW, MyCase, Toddle, ClassDojo, and portal-matching Gmail alerts) and dispatches
+      POST /api/visits/signal to Janus while updating HA portal-visit state helpers.
+    trigger:
+      - platform: state
+        entity_id:
+          - sensor.pixel_10_pro_fold_last_notification
+          - sensor.pixel_10_pro_fold_last_removed_notification
+          - sensor.pixel_10_pro_fold_active_notification_count
+      - platform: event
+        event_type: mobile_app_notification_received
+    condition:
+      - condition: state
+        entity_id: input_boolean.janus_visit_signals_enabled
+        state: "on"
+      - condition: or
+        conditions:
+          - condition: template
+            value_template: >-
+              {% set pkg = trigger.to_state.attributes.get('package', '') if (trigger.to_state is defined and trigger.to_state.attributes is defined) else '' %}
+              {% set title = (trigger.to_state.attributes.get('android.title') or trigger.to_state.attributes.get('title') or '') | lower if (trigger.to_state is defined and trigger.to_state.attributes is defined) else '' %}
+              {% set text = (trigger.to_state.attributes.get('android.bigText') or trigger.to_state.attributes.get('android.text') or trigger.to_state.attributes.get('android.subText') or trigger.to_state.attributes.get('message') or '') | lower if (trigger.to_state is defined and trigger.to_state.attributes is defined) else '' %}
+              {% set combined = title ~ ' ' ~ text %}
+              {% set portal_pkgs = ['com.ourfamilywizard', 'com.ourfamilywizard.android', 'com.mycase.android', 'com.mycase.app', 'com.toddle.family', 'com.toddle.student', 'com.toddle.teacher', 'com.classdojo.android'] %}
+              {% set is_portal_gmail = (pkg == 'com.google.android.gm') and ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+              {{ trigger.to_state is defined and trigger.entity_id in ['sensor.pixel_10_pro_fold_last_notification', 'sensor.pixel_10_pro_fold_last_removed_notification'] and (pkg in portal_pkgs or is_portal_gmail) }}
+          - condition: template
+            value_template: >-
+              {% set pkg = trigger.event.data.get('package', '') if (trigger.event is defined and trigger.event.data is defined) else '' %}
+              {% set title = (trigger.event.data.get('android.title') or trigger.event.data.get('title') or '') | lower if (trigger.event is defined and trigger.event.data is defined) else '' %}
+              {% set text = (trigger.event.data.get('android.bigText') or trigger.event.data.get('android.text') or trigger.event.data.get('android.subText') or trigger.event.data.get('message') or '') | lower if (trigger.event is defined and trigger.event.data is defined) else '' %}
+              {% set combined = title ~ ' ' ~ text %}
+              {% set portal_pkgs = ['com.ourfamilywizard', 'com.ourfamilywizard.android', 'com.mycase.android', 'com.mycase.app', 'com.toddle.family', 'com.toddle.student', 'com.toddle.teacher', 'com.classdojo.android'] %}
+              {% set is_portal_gmail = (pkg == 'com.google.android.gm') and ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+              {{ trigger.event is defined and trigger.event.data is defined and (pkg in portal_pkgs or is_portal_gmail) }}
+          - condition: template
+            value_template: >-
+              {% if trigger.to_state is defined and trigger.to_state.attributes is defined and trigger.entity_id == 'sensor.pixel_10_pro_fold_active_notification_count' %}
+                {% set to_attrs = trigger.to_state.attributes %}
+                {% set from_attrs = (trigger.from_state.attributes if (trigger.from_state is defined and trigger.from_state and trigger.from_state.attributes is defined) else {}) %}
+                {% set portal_pkgs = ['com.ourfamilywizard', 'com.ourfamilywizard.android', 'com.mycase.android', 'com.mycase.app', 'com.toddle.family', 'com.toddle.student', 'com.toddle.teacher', 'com.classdojo.android', 'com.google.android.gm'] %}
+                {% set ns_to = namespace(found=false, post_time=0, sig='') %}
+                {% for k, v in to_attrs.items() %}
+                  {% if k.startswith('android.title_') and v not in [none, 'null', 'None', ''] %}
+                    {% set rest = k[14:] %}
+                    {% set pkg = rest.rsplit('_', 1)[0] %}
+                    {% if pkg in portal_pkgs %}
+                      {% set msg_text = to_attrs.get('android.bigText_' ~ rest) or to_attrs.get('android.text_' ~ rest) or to_attrs.get('android.subText_' ~ rest) or '' %}
+                      {% set combined = ((v | string) ~ ' ' ~ (msg_text | string)) | lower %}
+                      {% if pkg != 'com.google.android.gm' or ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+                        {% set cur_time = to_attrs.get(rest ~ '_post_time', 0) | int %}
+                        {% if cur_time >= ns_to.post_time %}
+                          {% set ns_to.post_time = cur_time %}
+                          {% set ns_to.sig = pkg ~ '|' ~ cur_time ~ '|' ~ (v | string) %}
+                          {% set ns_to.found = true %}
+                        {% endif %}
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% if not ns_to.found %}
+                  {{ false }}
+                {% elif not from_attrs %}
+                  {{ true }}
+                {% else %}
+                  {% set ns_from = namespace(found=false, post_time=0, sig='') %}
+                  {% for k, v in from_attrs.items() %}
+                    {% if k.startswith('android.title_') and v not in [none, 'null', 'None', ''] %}
+                      {% set rest = k[14:] %}
+                      {% set pkg = rest.rsplit('_', 1)[0] %}
+                      {% if pkg in portal_pkgs %}
+                        {% set msg_text = from_attrs.get('android.bigText_' ~ rest) or from_attrs.get('android.text_' ~ rest) or from_attrs.get('android.subText_' ~ rest) or '' %}
+                        {% set combined = ((v | string) ~ ' ' ~ (msg_text | string)) | lower %}
+                        {% if pkg != 'com.google.android.gm' or ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+                          {% set cur_time = from_attrs.get(rest ~ '_post_time', 0) | int %}
+                          {% if cur_time >= ns_from.post_time %}
+                            {% set ns_from.post_time = cur_time %}
+                            {% set ns_from.sig = pkg ~ '|' ~ cur_time ~ '|' ~ (v | string) %}
+                            {% set ns_from.found = true %}
+                          {% endif %}
+                        {% endif %}
+                      {% endif %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ (not ns_from.found) or (ns_to.post_time > ns_from.post_time) or (ns_to.sig != ns_from.sig) }}
+                {% endif %}
+              {% else %}
+                {{ false }}
+              {% endif %}
+    action:
+      - variables:
+          resolved_pkg: >-
+            {% if trigger.to_state is defined and trigger.entity_id in ['sensor.pixel_10_pro_fold_last_notification', 'sensor.pixel_10_pro_fold_last_removed_notification'] and trigger.to_state.attributes is defined %}
+              {{ trigger.to_state.attributes.get('package', '') }}
+            {% elif trigger.event is defined and trigger.event.data is defined %}
+              {{ trigger.event.data.get('package', '') }}
+            {% else %}
+              {% set attrs = (trigger.to_state.attributes if (trigger.to_state is defined and trigger.to_state.attributes is defined) else states.sensor.pixel_10_pro_fold_active_notification_count.attributes) or {} %}
+              {% set portal_pkgs = ['com.ourfamilywizard', 'com.ourfamilywizard.android', 'com.mycase.android', 'com.mycase.app', 'com.toddle.family', 'com.toddle.student', 'com.toddle.teacher', 'com.classdojo.android', 'com.google.android.gm'] %}
+              {% set ns = namespace(pkg='', post_time=0) %}
+              {% for k, v in attrs.items() %}
+                {% if k.startswith('android.title_') and v not in [none, 'null', 'None', ''] %}
+                  {% set rest = k[14:] %}
+                  {% set pkg = rest.rsplit('_', 1)[0] %}
+                  {% if pkg in portal_pkgs %}
+                    {% set msg_text = attrs.get('android.bigText_' ~ rest) or attrs.get('android.text_' ~ rest) or attrs.get('android.subText_' ~ rest) or '' %}
+                    {% set combined = ((v | string) ~ ' ' ~ (msg_text | string)) | lower %}
+                    {% if pkg != 'com.google.android.gm' or ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+                      {% set cur_time = attrs.get(rest ~ '_post_time', 0) | int %}
+                      {% if cur_time >= ns.post_time %}
+                        {% set ns.post_time = cur_time %}
+                        {% set ns.pkg = pkg %}
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.pkg }}
+            {% endif %}
+          resolved_title: >-
+            {% if trigger.to_state is defined and trigger.entity_id in ['sensor.pixel_10_pro_fold_last_notification', 'sensor.pixel_10_pro_fold_last_removed_notification'] and trigger.to_state.attributes is defined %}
+              {{ trigger.to_state.attributes.get('android.title') or trigger.to_state.attributes.get('title') or '' }}
+            {% elif trigger.event is defined and trigger.event.data is defined %}
+              {{ trigger.event.data.get('android.title') or trigger.event.data.get('title') or '' }}
+            {% else %}
+              {% set attrs = (trigger.to_state.attributes if (trigger.to_state is defined and trigger.to_state.attributes is defined) else states.sensor.pixel_10_pro_fold_active_notification_count.attributes) or {} %}
+              {% set portal_pkgs = ['com.ourfamilywizard', 'com.ourfamilywizard.android', 'com.mycase.android', 'com.mycase.app', 'com.toddle.family', 'com.toddle.student', 'com.toddle.teacher', 'com.classdojo.android', 'com.google.android.gm'] %}
+              {% set ns = namespace(title='', post_time=0) %}
+              {% for k, v in attrs.items() %}
+                {% if k.startswith('android.title_') and v not in [none, 'null', 'None', ''] %}
+                  {% set rest = k[14:] %}
+                  {% set pkg = rest.rsplit('_', 1)[0] %}
+                  {% if pkg in portal_pkgs %}
+                    {% set msg_text = attrs.get('android.bigText_' ~ rest) or attrs.get('android.text_' ~ rest) or attrs.get('android.subText_' ~ rest) or '' %}
+                    {% set combined = ((v | string) ~ ' ' ~ (msg_text | string)) | lower %}
+                    {% if pkg != 'com.google.android.gm' or ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+                      {% set cur_time = attrs.get(rest ~ '_post_time', 0) | int %}
+                      {% if cur_time >= ns.post_time %}
+                        {% set ns.post_time = cur_time %}
+                        {% set ns.title = v %}
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.title }}
+            {% endif %}
+          resolved_message: >-
+            {% if trigger.to_state is defined and trigger.entity_id in ['sensor.pixel_10_pro_fold_last_notification', 'sensor.pixel_10_pro_fold_last_removed_notification'] and trigger.to_state.attributes is defined %}
+              {{ trigger.to_state.attributes.get('android.bigText') or trigger.to_state.attributes.get('android.text') or trigger.to_state.attributes.get('android.subText') or trigger.to_state.attributes.get('message') or '' }}
+            {% elif trigger.event is defined and trigger.event.data is defined %}
+              {{ trigger.event.data.get('android.bigText') or trigger.event.data.get('android.text') or trigger.event.data.get('android.subText') or trigger.event.data.get('message') or '' }}
+            {% else %}
+              {% set attrs = (trigger.to_state.attributes if (trigger.to_state is defined and trigger.to_state.attributes is defined) else states.sensor.pixel_10_pro_fold_active_notification_count.attributes) or {} %}
+              {% set portal_pkgs = ['com.ourfamilywizard', 'com.ourfamilywizard.android', 'com.mycase.android', 'com.mycase.app', 'com.toddle.family', 'com.toddle.student', 'com.toddle.teacher', 'com.classdojo.android', 'com.google.android.gm'] %}
+              {% set ns = namespace(text='', post_time=0) %}
+              {% for k, v in attrs.items() %}
+                {% if k.startswith('android.title_') and v not in [none, 'null', 'None', ''] %}
+                  {% set rest = k[14:] %}
+                  {% set pkg = rest.rsplit('_', 1)[0] %}
+                  {% if pkg in portal_pkgs %}
+                    {% set msg_text = attrs.get('android.bigText_' ~ rest) or attrs.get('android.text_' ~ rest) or attrs.get('android.subText_' ~ rest) or '' %}
+                    {% set combined = ((v | string) ~ ' ' ~ (msg_text | string)) | lower %}
+                    {% if pkg != 'com.google.android.gm' or ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+                      {% set cur_time = attrs.get(rest ~ '_post_time', 0) | int %}
+                      {% if cur_time >= ns.post_time %}
+                        {% set ns.post_time = cur_time %}
+                        {% set ns.text = msg_text %}
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.text }}
+            {% endif %}
+          resolved_post_time: >-
+            {% if trigger.to_state is defined and trigger.entity_id in ['sensor.pixel_10_pro_fold_last_notification', 'sensor.pixel_10_pro_fold_last_removed_notification'] and trigger.to_state.attributes is defined %}
+              {{ trigger.to_state.attributes.get('post_time') or (as_timestamp(now()) * 1000) | int }}
+            {% elif trigger.event is defined and trigger.event.data is defined %}
+              {{ trigger.event.data.get('post_time') or (as_timestamp(now()) * 1000) | int }}
+            {% else %}
+              {% set attrs = (trigger.to_state.attributes if (trigger.to_state is defined and trigger.to_state.attributes is defined) else states.sensor.pixel_10_pro_fold_active_notification_count.attributes) or {} %}
+              {% set portal_pkgs = ['com.ourfamilywizard', 'com.ourfamilywizard.android', 'com.mycase.android', 'com.mycase.app', 'com.toddle.family', 'com.toddle.student', 'com.toddle.teacher', 'com.classdojo.android', 'com.google.android.gm'] %}
+              {% set ns = namespace(post_time=0) %}
+              {% for k, v in attrs.items() %}
+                {% if k.startswith('android.title_') and v not in [none, 'null', 'None', ''] %}
+                  {% set rest = k[14:] %}
+                  {% set pkg = rest.rsplit('_', 1)[0] %}
+                  {% if pkg in portal_pkgs %}
+                    {% set msg_text = attrs.get('android.bigText_' ~ rest) or attrs.get('android.text_' ~ rest) or attrs.get('android.subText_' ~ rest) or '' %}
+                    {% set combined = ((v | string) ~ ' ' ~ (msg_text | string)) | lower %}
+                    {% if pkg != 'com.google.android.gm' or ('ourfamilywizard' in combined or 'ofw' in combined or 'mycase' in combined or 'toddle' in combined or 'classdojo' in combined) %}
+                      {% set cur_time = attrs.get(rest ~ '_post_time', 0) | int %}
+                      {% if cur_time >= ns.post_time %}
+                        {% set ns.post_time = cur_time %}
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.post_time if ns.post_time > 0 else (as_timestamp(now()) * 1000) | int }}
+            {% endif %}
+          resolved_site: >-
+            {% set pkg = resolved_pkg | lower %}
+            {% set combined = (resolved_title ~ ' ' ~ resolved_message) | lower %}
+            {% if 'ourfamilywizard' in pkg or (pkg == 'com.google.android.gm' and ('ourfamilywizard' in combined or 'ofw' in combined)) %}
+              ofw
+            {% elif 'mycase' in pkg or (pkg == 'com.google.android.gm' and 'mycase' in combined) %}
+              mycase
+            {% elif 'toddle' in pkg or (pkg == 'com.google.android.gm' and 'toddle' in combined) %}
+              toddle
+            {% elif 'classdojo' in pkg or (pkg == 'com.google.android.gm' and 'classdojo' in combined) %}
+              classdojo
+            {% else %}
+              unknown
+            {% endif %}
+          resolved_event_kind: >-
+            {% if trigger.to_state is defined and trigger.entity_id == 'sensor.pixel_10_pro_fold_last_removed_notification' %}
+              removed
+            {% else %}
+              posted
+            {% endif %}
+          resolved_source: >-
+            {% if resolved_event_kind == 'removed' %}
+              ha_mobile_notification_dismissed
+            {% elif resolved_pkg == 'com.google.android.gm' %}
+              ha_mobile_gmail_alert
+            {% else %}
+              ha_mobile_notification
+            {% endif %}
+      - condition: template
+        value_template: "{{ resolved_site != 'unknown' }}"
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.janus_last_portal_visit
+        data:
+          value: >-
+            {{ ({
+              "site": resolved_site,
+              "source": resolved_source,
+              "event_kind": resolved_event_kind,
+              "package": resolved_pkg,
+              "post_time": resolved_post_time
+            } | to_json)[:255] }}
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.janus_last_portal_visit_at
+        data:
+          timestamp: "{{ (resolved_post_time | float / 1000) if (resolved_post_time | int > 1000000000000) else now().timestamp() }}"
+      - event: janus_portal_visit
+        event_data:
+          site: "{{ resolved_site }}"
+          source: "{{ resolved_source }}"
+          event_kind: "{{ resolved_event_kind }}"
+          package: "{{ resolved_pkg }}"
+          title: "{{ resolved_title }}"
+          post_time: "{{ resolved_post_time }}"
+          device: "pixel_10_pro_fold"
+      - service: rest_command.janus_visit_signal
+        continue_on_error: true
+        data:
+          site: "{{ resolved_site }}"
+          source: "{{ resolved_source }}"
+          package: "{{ resolved_pkg }}"
+          event_kind: "{{ resolved_event_kind }}"
+          title: "{{ resolved_title }}"
+          message: "{{ resolved_message }}"
+          post_time: "{{ resolved_post_time }}"
+    mode: queued
+    max: 25
