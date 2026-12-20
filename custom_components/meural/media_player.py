@@ -239,6 +239,7 @@ class MeuralEntity(MediaPlayerEntity):
 
         try:
             self._sleep = await self.local_meural.send_get_sleep()
+            self._meural_device["status"] = "online"
         except Exception:
             self._sleep = False
 
