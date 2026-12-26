@@ -45,6 +45,9 @@ http:
   # base_url: !secret http_base_url
   ssl_certificate: /ssl/fullchain.pem
   ssl_key: /ssl/privkey.pem
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 192.168.1.43
 
 # Checks for available updates
 # thomasvs: deprecated for 2022.08
