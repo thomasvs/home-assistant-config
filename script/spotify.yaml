@@ -1084,13 +1084,13 @@ spotify_smart_play:
         entity_id:
           - input_select.spotify_playlist_selector
       data:
-        option: "Current"
+        option: "Automatic"
     - service: input_select.select_option
       target:
         entity_id:
           - input_select.spotify_target_device
       data:
-        option: "Current"
+        option: "Automatic"
 
     # 3b. Refresh Spotcast current playlist sensor when preserving/transferring active playback
     - if:

@@ -806,8 +806,8 @@ input_select:
   spotify_playlist_selector:
     name: Spotify Playlist Selector
     options:
-      - "Current"
       - "Automatic"
+      - "Current"
       - "Discover Weekly"
       - "Flow"
       - "Release Radar"
@@ -820,12 +820,12 @@ input_select:
       - "Wakey"
       - "Sleep"
       - "Sleep Kids"
-    initial: "Current"
+    initial: "Automatic"
   spotify_target_device:
     name: Spotify Target Device
     options:
-      - "Current"
       - "Automatic"
+      - "Current"
       - "Living Room TV"
       - "Living Room Google TV"
       - "Living Room Samsung TV"
@@ -838,7 +838,7 @@ input_select:
       - "Personal Laptop"
       - "Personal Phone"
       - "Sonos Move"
-    initial: "Current"
+    initial: "Automatic"
   living_room_tv_default_target:
     name: Living Room TV Default Target
     options:
