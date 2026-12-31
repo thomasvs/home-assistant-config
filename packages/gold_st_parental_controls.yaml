@@ -1,0 +1,172 @@
+# Home Assistant Package: 260 Gold St (GL-MT6000) Parental Internet Pause Controls
+# Configured for pers-ha.105
+# Backed by forced-command Dropbear SSH over Tailscale (haos 100.118.74.15 -> GL-MT6000 100.107.36.1)
+# Private key & pinned host key live strictly in /config/private/ssh/ (outside public Git).
+
+command_line:
+  - sensor:
+      name: "Gold St Router Parental Status"
+      unique_id: gold_st_router_parental_status
+      command: >-
+        ssh -i /config/private/ssh/id_ed25519.gl_mt6000
+        -o UserKnownHostsFile=/config/private/ssh/known_hosts.gl_mt6000
+        -o StrictHostKeyChecking=yes
+        -o LogLevel=ERROR
+        -o BatchMode=yes
+        -o ConnectTimeout=5
+        -o ServerAliveInterval=5
+        -o ServerAliveCountMax=1
+        root@100.107.36.1 status || echo '{"online":false}'
+      scan_interval: 30
+      command_timeout: 8
+      value_template: >-
+        {% if value_json is defined and value_json.online is defined and value_json.online %}
+          online
+        {% else %}
+          offline
+        {% endif %}
+      json_attributes:
+        - router
+        - firmware
+        - parental_control_enabled
+        - julian
+        - daniel
+
+shell_command:
+  gold_st_parental_action: >-
+    ssh -i /config/private/ssh/id_ed25519.gl_mt6000
+    -o UserKnownHostsFile=/config/private/ssh/known_hosts.gl_mt6000
+    -o StrictHostKeyChecking=yes
+    -o LogLevel=ERROR
+    -o BatchMode=yes
+    -o ConnectTimeout=5
+    -o ServerAliveInterval=5
+    -o ServerAliveCountMax=1
+    root@100.107.36.1 "{{ action }} {{ target }}"
+
+template:
+  - binary_sensor:
+      - name: "Gold St Outpost Online"
+        unique_id: gold_st_outpost_online
+        device_class: connectivity
+        state: "{{ is_state('sensor.gold_st_router_parental_status', 'online') }}"
+        attributes:
+          router: "{{ state_attr('sensor.gold_st_router_parental_status', 'router') or 'GL-MT6000' }}"
+          firmware: "{{ state_attr('sensor.gold_st_router_parental_status', 'firmware') or 'unknown' }}"
+          tailscale_ip: "100.107.36.1"
+
+      - name: "Gold St Julian Bedtime Active"
+        unique_id: gold_st_julian_bedtime_active
+        icon: mdi:bed-clock
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('bedtime_active', false) }}"
+        attributes:
+          schedule: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('schedule', '22:00-07:00') }}"
+          group_id: "group5255459"
+
+      - name: "Gold St Daniel Bedtime Active"
+        unique_id: gold_st_daniel_bedtime_active
+        icon: mdi:bed-clock
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('bedtime_active', false) }}"
+        attributes:
+          schedule: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('schedule', '22:00-07:00') }}"
+          group_id: "group4670566"
+
+  - switch:
+      - name: "Gold St Julian Internet Pause"
+        unique_id: gold_st_julian_internet_pause
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('paused', false) }}"
+        icon: >-
+          {% if (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('paused', false) %}
+            mdi:wifi-off
+          {% else %}
+            mdi:wifi
+          {% endif %}
+        attributes:
+          group_id: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('group_id', 'group5255459') }}"
+          devices: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('devices', []) }}"
+          macs: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('macs', []) }}"
+          blocked_count: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('blocked_count', 0) }}"
+          device_count: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('device_count', 0) }}"
+          partial_block: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('partial', false) }}"
+          bedtime_active: "{{ (state_attr('sensor.gold_st_router_parental_status', 'julian') or {}).get('bedtime_active', false) }}"
+        turn_on:
+          - action: shell_command.gold_st_parental_action
+            data:
+              action: pause
+              target: julian
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.gold_st_router_parental_status
+        turn_off:
+          - action: shell_command.gold_st_parental_action
+            data:
+              action: resume
+              target: julian
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.gold_st_router_parental_status
+
+      - name: "Gold St Daniel Internet Pause"
+        unique_id: gold_st_daniel_internet_pause
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('paused', false) }}"
+        icon: >-
+          {% if (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('paused', false) %}
+            mdi:wifi-off
+          {% else %}
+            mdi:wifi
+          {% endif %}
+        attributes:
+          group_id: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('group_id', 'group4670566') }}"
+          devices: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('devices', []) }}"
+          macs: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('macs', []) }}"
+          blocked_count: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('blocked_count', 0) }}"
+          device_count: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('device_count', 0) }}"
+          partial_block: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('partial', false) }}"
+          bedtime_active: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('bedtime_active', false) }}"
+        turn_on:
+          - action: shell_command.gold_st_parental_action
+            data:
+              action: pause
+              target: daniel
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.gold_st_router_parental_status
+        turn_off:
+          - action: shell_command.gold_st_parental_action
+            data:
+              action: resume
+              target: daniel
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.gold_st_router_parental_status
+
+script:
+  gold_st_pause_both_kids:
+    alias: "260 Gold St: Pause Both Kids Internet"
+    icon: mdi:wifi-off
+    mode: single
+    sequence:
+      - action: shell_command.gold_st_parental_action
+        data:
+          action: pause
+          target: all
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.gold_st_router_parental_status
+
+  gold_st_resume_both_kids:
+    alias: "260 Gold St: Resume Both Kids Internet"
+    icon: mdi:wifi-check
+    mode: single
+    sequence:
+      - action: shell_command.gold_st_parental_action
+        data:
+          action: resume
+          target: all
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.gold_st_router_parental_status
