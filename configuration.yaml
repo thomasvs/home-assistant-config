@@ -30,6 +30,8 @@ frontend:
   # see https://github.com/home-assistant/frontend/issues/2987
   # not sure this was needed; may also be fixed by putting user/pass in URL
   # javascript_version: latest
+  extra_module_url:
+    - /local/community/custom-sidebar/custom-sidebar-plugin.js
 
 # Enables configuration UI
 config:
