@@ -29,6 +29,7 @@ command_line:
         - router
         - firmware
         - parental_control_enabled
+        - system
         - julian
         - daniel
 
@@ -55,6 +56,14 @@ template:
           firmware: "{{ state_attr('sensor.gold_st_router_parental_status', 'firmware') or 'unknown' }}"
           tailscale_ip: "100.107.36.1"
 
+      - name: "Gold St WAN Online"
+        unique_id: gold_st_wan_online
+        device_class: connectivity
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ (state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('wan_up', false) }}"
+        attributes:
+          wan_ip: "{{ (state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('wan_ip', 'unknown') }}"
+
       - name: "Gold St Julian Bedtime Active"
         unique_id: gold_st_julian_bedtime_active
         icon: mdi:bed-clock
@@ -72,6 +81,44 @@ template:
         attributes:
           schedule: "{{ (state_attr('sensor.gold_st_router_parental_status', 'daniel') or {}).get('schedule', '22:00-07:00') }}"
           group_id: "group4670566"
+
+  - sensor:
+      - name: "Gold St Router Uptime"
+        unique_id: gold_st_router_uptime
+        icon: mdi:timer-outline
+        unit_of_measurement: "h"
+        state_class: measurement
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ ((state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('uptime_seconds', 0) | float / 3600) | round(1) }}"
+        attributes:
+          uptime_seconds: "{{ (state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('uptime_seconds', 0) }}"
+
+      - name: "Gold St Router Load 1m"
+        unique_id: gold_st_router_load_1m
+        icon: mdi:gauge
+        state_class: measurement
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ (state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('load_1m', 0) | float }}"
+
+      - name: "Gold St Router Memory Used"
+        unique_id: gold_st_router_memory_used
+        icon: mdi:memory
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ (state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('memory_used_pct', 0) | int }}"
+
+      - name: "Gold St Connected Clients"
+        unique_id: gold_st_connected_clients
+        icon: mdi:devices
+        unit_of_measurement: "clients"
+        state_class: measurement
+        availability: "{{ is_state('binary_sensor.gold_st_outpost_online', 'on') }}"
+        state: "{{ ((state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('clients') or {}).get('total', 0) | int }}"
+        attributes:
+          lan: "{{ ((state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('clients') or {}).get('lan', 0) | int }}"
+          iot: "{{ ((state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('clients') or {}).get('iot', 0) | int }}"
+          amantes: "{{ ((state_attr('sensor.gold_st_router_parental_status', 'system') or {}).get('clients') or {}).get('amantes', 0) | int }}"
 
   - switch:
       - name: "Gold St Julian Internet Pause"
